@@ -48,6 +48,7 @@
     const game = createGameState();
 
     let lastBgmDesiredKey = null;
+    let scoreBoardReturnToDetail = false;
     function getDesiredBgmKey() {
       if (game.state === ns.GAME_STATES.TITLE) {
         return 'title';
@@ -124,6 +125,17 @@
         return;
       }
       if (game.state === ns.GAME_STATES.TITLE && !e.repeat) {
+        if (game.showTrialModal) {
+          if (e.code === 'Escape') {
+            e.preventDefault();
+            game.showTrialModal = false;
+            unlockAudioOnGesture();
+            audio.playHandleClunk();
+          } else {
+            unlockAudioOnGesture();
+          }
+          return;
+        }
         if (game.showScoreBoard || game.showAbout || game.showHelp) {
           if (e.code === 'Space' || e.code === 'Escape') {
             e.preventDefault();
@@ -197,8 +209,15 @@
         if (game.showScoreBoard || game.showScoreDetail) {
           if (e.code === 'Space' || e.code === 'Escape') {
             e.preventDefault();
-            game.showScoreBoard = false;
-            game.showScoreDetail = false;
+            if (game.showScoreBoard && scoreBoardReturnToDetail) {
+              game.showScoreBoard = false;
+              game.showScoreDetail = true;
+              scoreBoardReturnToDetail = false;
+            } else {
+              game.showScoreBoard = false;
+              game.showScoreDetail = false;
+              scoreBoardReturnToDetail = false;
+            }
             unlockAudioOnGesture();
             audio.playHandleClunk();
           } else if (game.showScoreBoard && e.code === 'ArrowLeft') {
@@ -236,6 +255,9 @@
     });
 
     canvas.addEventListener('pointerdown', (e) => {
+      if (!e.isPrimary) {
+        return;
+      }
       if (e.pointerType === 'mouse' && e.button !== 0) {
         return;
       }
@@ -245,6 +267,50 @@
       const cy = ((e.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
 
       if (game.state === ns.GAME_STATES.TITLE) {
+        if (game.showTrialModal) {
+          const hitLoad = ns.TRIAL_LOAD_BUTTONS.find((b) => inRect(cx, cy, b));
+          if (hitLoad) {
+            game.trialConfig.loadIndex = hitLoad.index;
+            unlockAudioOnGesture();
+            audio.playHandleClunk();
+            return;
+          }
+          const hitSlope = ns.TRIAL_SLOPE_BUTTONS.find((b) => inRect(cx, cy, b));
+          if (hitSlope) {
+            game.trialConfig.slopeIndex = hitSlope.index;
+            unlockAudioOnGesture();
+            audio.playHandleClunk();
+            return;
+          }
+          const hitSpeed = ns.TRIAL_SPEED_BUTTONS.find((b) => inRect(cx, cy, b));
+          if (hitSpeed) {
+            game.trialConfig.speedIndex = hitSpeed.index;
+            unlockAudioOnGesture();
+            audio.playHandleClunk();
+            return;
+          }
+          const hitStation = ns.TRIAL_STATION_BUTTONS.find((b) => inRect(cx, cy, b));
+          if (hitStation) {
+            game.trialConfig.stationIndex = hitStation.index;
+            unlockAudioOnGesture();
+            audio.playHandleClunk();
+            return;
+          }
+          if (inRect(cx, cy, ns.TRIAL_START_BUTTON)) {
+            ns.startTrialRun(game, audio, announcementPlayer);
+            unlockAudioOnGesture();
+            syncBgmByState();
+            return;
+          }
+          if (inRect(cx, cy, ns.TRIAL_CLOSE_BUTTON)) {
+            game.showTrialModal = false;
+            unlockAudioOnGesture();
+            audio.playHandleClunk();
+            return;
+          }
+          unlockAudioOnGesture();
+          return;
+        }
         if (game.showScoreBoard) {
           const hitTab = ns.SCORE_BOARD_TABS.find((tab) => inRect(cx, cy, tab));
           if (hitTab) {
@@ -317,9 +383,15 @@
           audio.playHandleClunk();
           return;
         }
-        if (inRect(cx, cy, ns.TITLE_START_BUTTON)) {
+        if (inRect(cx, cy, ns.TITLE_TRIAL_BUTTON)) {
+          game.showTrialModal = true;
           unlockAudioOnGesture();
+          audio.playHandleClunk();
+          return;
+        }
+        if (inRect(cx, cy, ns.TITLE_START_BUTTON)) {
           handleAction(game, audio, announcementPlayer);
+          unlockAudioOnGesture();
           syncBgmByState();
           return;
         }
@@ -338,6 +410,10 @@
           }
           if (inRect(cx, cy, ns.MODAL_CLOSE_BUTTON)) {
             game.showScoreBoard = false;
+            if (scoreBoardReturnToDetail) {
+              game.showScoreDetail = true;
+              scoreBoardReturnToDetail = false;
+            }
             unlockAudioOnGesture();
             audio.playHandleClunk();
           }
@@ -349,12 +425,14 @@
             game.showScoreDetail = false;
             game.scoreBoardCourseIndex = game.selectedCourseIndex;
             game.showScoreBoard = true;
+            scoreBoardReturnToDetail = true;
             unlockAudioOnGesture();
             audio.playHandleClunk();
             return;
           }
           if (inRect(cx, cy, ns.SCORE_DETAIL_CLOSE_BUTTON)) {
             game.showScoreDetail = false;
+            scoreBoardReturnToDetail = false;
             unlockAudioOnGesture();
             audio.playHandleClunk();
             return;
@@ -367,17 +445,8 @@
         }
 
         const isFinalStation = game.stationCount >= game.targetStations;
-        const detailBtn = isFinalStation
-          ? ns.RESULT_FINAL_DETAIL_BUTTON
-          : ns.RESULT_DETAIL_BUTTON;
-        if (inRect(cx, cy, detailBtn)) {
-          game.showScoreDetail = true;
-          unlockAudioOnGesture();
-          audio.playHandleClunk();
-          return;
-        }
-
         if (!isFinalStation && inRect(cx, cy, ns.RESULT_QUIT_BUTTON)) {
+          scoreBoardReturnToDetail = false;
           unlockAudioOnGesture();
           audio.playHandleClunk();
           announcementPlayer.stop();
@@ -386,28 +455,40 @@
           return;
         }
 
-        if (isFinalStation && inRect(cx, cy, ns.RESULT_COPY_BUTTON)) {
-          unlockAudioOnGesture();
-          audio.playHandleClunk();
-          const shareText = buildShareText(game);
-          copyTextToClipboard(shareText).then((copied) => {
-            if (copied) {
-              game.copyFeedbackUntil = performance.now() + 2000;
-              ns.triggerFlash(game, 'SNS用テキストをコピーしました！', '#80ed99');
-            } else {
-              ns.triggerFlash(game, 'コピーに失敗しました', '#ff9f1c');
-            }
-          });
-          return;
-        }
+        if (!game.isTrialRun) {
+          const detailBtn = isFinalStation
+            ? ns.RESULT_FINAL_DETAIL_BUTTON
+            : ns.RESULT_DETAIL_BUTTON;
+          if (inRect(cx, cy, detailBtn)) {
+            game.showScoreDetail = true;
+            unlockAudioOnGesture();
+            audio.playHandleClunk();
+            return;
+          }
 
-        if (isFinalStation && inRect(cx, cy, ns.RESULT_X_BUTTON)) {
-          unlockAudioOnGesture();
-          audio.playHandleClunk();
-          const shareText = buildShareText(game);
-          const intentUrl = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(shareText);
-          window.open(intentUrl, '_blank', 'noopener,noreferrer');
-          return;
+          if (isFinalStation && inRect(cx, cy, ns.RESULT_COPY_BUTTON)) {
+            unlockAudioOnGesture();
+            audio.playHandleClunk();
+            const shareText = buildShareText(game);
+            copyTextToClipboard(shareText).then((copied) => {
+              if (copied) {
+                game.copyFeedbackUntil = performance.now() + 2000;
+                ns.triggerFlash(game, 'SNS用テキストをコピーしました！', '#80ed99');
+              } else {
+                ns.triggerFlash(game, 'コピーに失敗しました', '#ff9f1c');
+              }
+            });
+            return;
+          }
+
+          if (isFinalStation && inRect(cx, cy, ns.RESULT_X_BUTTON)) {
+            unlockAudioOnGesture();
+            audio.playHandleClunk();
+            const shareText = buildShareText(game);
+            const intentUrl = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(shareText);
+            window.open(intentUrl, '_blank', 'noopener,noreferrer');
+            return;
+          }
         }
       }
 
@@ -421,7 +502,8 @@
         game.state === ns.GAME_STATES.TITLE &&
         !game.showHelp &&
         !game.showAbout &&
-        !game.showScoreBoard;
+        !game.showScoreBoard &&
+        !game.showTrialModal;
       muteBtn.style.display = showMuteBtn ? 'block' : 'none';
 
       ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);

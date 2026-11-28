@@ -22,6 +22,8 @@
       if (announcementPlayer) announcementPlayer.stop();
       const course = ns.COURSES[game.selectedCourseIndex] || ns.COURSES[0];
       game.targetStations = course.stations;
+      game.isTrialRun = false;
+      game.showTrialModal = false;
       game.route = ns.createRandomRoute(ns.STATION_POOL, game.targetStations);
       game.runLog = [];
       game.score = 0;
@@ -145,7 +147,75 @@
     }
   };
 
+  /**
+   * 試運転モード（1駅練習・スコア反映なし）を開始する
+   */
+  ns.startTrialRun = function startTrialRun(game, audio, announcementPlayer) {
+    audio.init();
+    if (announcementPlayer) {
+      announcementPlayer.unlock();
+      announcementPlayer.stop();
+    }
+
+    const { GAME_STATES } = ns;
+    const { train, fx } = game;
+    const stationPreset =
+      ns.TRIAL_STATION_PRESETS[(game.trialConfig && game.trialConfig.stationIndex) || 0] ||
+      ns.TRIAL_STATION_PRESETS[0];
+    game.isTrialRun = true;
+    game.showTrialModal = false;
+    game.targetStations = stationPreset.count;
+    game.route = ns.createRandomRoute(ns.STATION_POOL, game.targetStations, null);
+    game.runLog = [];
+    game.score = 0;
+    game.lastStationScore = null;
+    game.isNewRecord = false;
+    game.stationCount = 0;
+    game.streak = 0;
+    game.resultLockTimer = 0;
+    train.pos = 0;
+    train.speed = 0;
+    train.brakePressure = 0;
+    train.targetPressure = 0;
+    train.decel = 0;
+    fx.shakeMag = 0;
+    fx.shakeX = 0;
+    fx.shakeY = 0;
+    fx.pitchY = 0;
+    fx.pitchVel = 0;
+    fx.flashTimer = 0;
+    fx.lampFlash = 0;
+    game.departTimer = 2.5;
+    game.state = GAME_STATES.DEPARTING;
+    audio.playDepartureSignal();
+  };
+
+  function formatConditionShort(env) {
+    const loadMap = { 0: '空', 1: '普', 2: '満' };
+    const slopeMap = { 1: '上', 0: '平', '-1': '下' };
+    const l = loadMap[env.load.code] || '普';
+    const s = slopeMap[env.slope.code] || '平';
+    return `${l}/${s}`;
+  }
+
   function applyStationScore(game, s2, s3, isHomeStop) {
+    if (game.isTrialRun) {
+      game.lastStationScore = {
+        total: 0,
+        base: 0,
+        excellentBonus: 0,
+        timingScore: 0,
+        rabbitScore: 0,
+        streakBonus: 0,
+        multiplier: 1,
+      };
+      const lastLog = game.runLog[game.runLog.length - 1];
+      if (lastLog) {
+        lastLog.score = 0;
+        lastLog.assistOff = !game.assistEnabled;
+      }
+      return;
+    }
     const cfg = ns.SCORE_CONFIG;
     let total = 0;
     if (!isHomeStop) {
@@ -181,13 +251,17 @@
       const timingScore = timing2 + timing3;
 
       // ウサギの揺れ幅・衝動の小ささに基づく連続スコア（勾配の静的傾きを除いた偏差＋角速度で公平に評価）
-      const stopSlopeTilt = -game.env.slope.code * 0.14;
-      const stopSwingMetric =
-        Math.abs(game.fx.strapAngle - stopSlopeTilt) + Math.abs(game.fx.strapVel) * 0.08;
-      const maxStrap = Math.max(game.stationMaxStrap || 0, stopSwingMetric);
-      const rabbitScore = Math.round(
-        Math.max(0, 1 - Math.min(1.4, maxStrap) / 1.4) * cfg.rabbitStabilityMax
-      );
+      // 緩め操作を一度も行わずに停車した場合は安定スコアを付与しない
+      let rabbitScore = 0;
+      if (game.judgments.second !== null || game.judgments.third !== null) {
+        const stopSlopeTilt = -game.env.slope.code * 0.14;
+        const stopSwingMetric =
+          Math.abs(game.fx.strapAngle - stopSlopeTilt) + Math.abs(game.fx.strapVel) * 0.08;
+        const maxStrap = Math.max(game.stationMaxStrap || 0, stopSwingMetric);
+        rabbitScore = Math.round(
+          Math.max(0, 1 - Math.min(1.4, maxStrap) / 1.4) * cfg.rabbitStabilityMax
+        );
+      }
 
       const streakBonus = game.streak * cfg.streakBonusStep;
       const multiplier = game.assistEnabled ? 1 : cfg.assistOffMultiplier;
@@ -255,7 +329,12 @@
       audio.playThud(1.1);
       game.resultText = 'オーバーラン';
       game.resultSub = 'ホームを通過し非常制動が作動しました';
-      game.runLog.push({ stationName: env.stationName, shortGrade: 'OVR' });
+      game.runLog.push({
+        stationName: env.stationName,
+        shortGrade: 'OVR',
+        conditionShort: formatConditionShort(env),
+        signalAspect: env.signalAspect,
+      });
       applyStationScore(game, null, null, false);
       return;
     }
@@ -285,7 +364,12 @@
       game.streak = 0;
       game.resultText = '手前停車';
       game.resultSub = 'ホームに届きませんでした（制動が早すぎます）';
-      game.runLog.push({ stationName: env.stationName, shortGrade: '手前' });
+      game.runLog.push({
+        stationName: env.stationName,
+        shortGrade: '手前',
+        conditionShort: formatConditionShort(env),
+        signalAspect: env.signalAspect,
+      });
       audio.playResultJingle(game.resultText);
       applyStationScore(game, s2, s3, false);
       return;
@@ -302,27 +386,29 @@
 
     const is2PerfectOrBetter = s2 === 'EXCELLENT' || s2 === 'PERFECT';
     const is3PerfectOrBetter = s3 === 'EXCELLENT' || s3 === 'PERFECT';
+    const conditionShort = formatConditionShort(env);
+    const signalAspect = env.signalAspect;
 
     if (s2 === 'EXCELLENT' && s3 === 'EXCELLENT') {
       game.resultText = '真・極上停車';
       game.resultSub = 'あなたが神運転士ですか';
-      game.runLog.push({ stationName: env.stationName, shortGrade: '真極上' });
+      game.runLog.push({ stationName: env.stationName, shortGrade: '真極上', conditionShort, signalAspect });
     } else if (is2PerfectOrBetter && is3PerfectOrBetter) {
       game.resultText = '極上停車';
       game.resultSub = 'ウサギも揺れない、職人の3拍子ブレーキです。';
-      game.runLog.push({ stationName: env.stationName, shortGrade: '極上' });
+      game.runLog.push({ stationName: env.stationName, shortGrade: '極上', conditionShort, signalAspect });
     } else if (s2 !== 'MISS' && s3 !== 'MISS') {
       game.resultText = '快適停車';
       game.resultSub = '停まった事にも気づきませんでした';
-      game.runLog.push({ stationName: env.stationName, shortGrade: '快適' });
+      game.runLog.push({ stationName: env.stationName, shortGrade: '快適', conditionShort, signalAspect });
     } else if (s3 === 'MISS') {
       game.resultText = 'カックン停車';
       game.resultSub = '運転士さん、しっかりして！';
-      game.runLog.push({ stationName: env.stationName, shortGrade: 'ｶｯｸﾝ' });
+      game.runLog.push({ stationName: env.stationName, shortGrade: 'ｶｯｸﾝ', conditionShort, signalAspect });
     } else {
       game.resultText = 'やや揺れ停車';
       game.resultSub = 'おおっと！';
-      game.runLog.push({ stationName: env.stationName, shortGrade: '揺れ' });
+      game.runLog.push({ stationName: env.stationName, shortGrade: '揺れ', conditionShort, signalAspect });
     }
 
     audio.playResultJingle(game.resultText);
@@ -361,11 +447,34 @@
     }
 
     let sum = 0;
+    let hasOverrun = false;
+    let hasShortStop = false;
+    let allTrueExcellent = true;
     for (let i = 0; i < log.length; i++) {
-      const w = gradeWeights[log[i].shortGrade];
+      const grade = log[i].shortGrade;
+      const w = gradeWeights[grade];
       sum += typeof w === 'number' ? w : 4;
+      if (grade === 'OVR') hasOverrun = true;
+      if (grade === '手前') hasShortStop = true;
+      if (grade !== '真極上') allTrueExcellent = false;
     }
-    const idx = Math.max(0, Math.min(evaluations.length - 1, Math.round(sum / log.length)));
+
+    let idx = Math.max(0, Math.min(evaluations.length - 1, Math.round(sum / log.length)));
+    // 全駅「真極上」でない場合は最高ランク（真・極上停車）に繰り上がらないようにする
+    if (!allTrueExcellent && idx >= 6) {
+      idx = 5;
+    }
+    // オーバーラン・手前停車がある場合は上位ランクを制限し、逆にOVR未発生なら「オーバーラン」に落とさない
+    if (hasOverrun) {
+      idx = Math.min(idx, 3);
+    } else {
+      if (hasShortStop) {
+        idx = Math.min(idx, 4);
+      }
+      if (idx === 0) {
+        idx = 1;
+      }
+    }
     return evaluations[idx];
   };
 

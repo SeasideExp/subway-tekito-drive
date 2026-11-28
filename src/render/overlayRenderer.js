@@ -22,6 +22,10 @@
     } = game;
 
     if (state === GAME_STATES.TITLE) {
+      if (game.showTrialModal) {
+        drawTrialModal(ctx, game);
+        return;
+      }
       if (showScoreBoard) {
         drawScoreBoardModal(ctx, game);
         return;
@@ -139,6 +143,19 @@
       ctx.font = 'bold 12px monospace';
       ctx.fillText('このゲームについて', aboutBtn.x + aboutBtn.w / 2, aboutBtn.y + 17);
 
+      // 枠内左下：「試運転」小ボタン（控えめな白枠系）
+      const trialBtn = ns.TITLE_TRIAL_BUTTON;
+      ctx.fillStyle = 'rgba(20, 30, 26, 0.80)';
+      ctx.fillRect(trialBtn.x, trialBtn.y, trialBtn.w, trialBtn.h);
+      ctx.strokeStyle = 'rgba(216, 230, 223, 0.52)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(trialBtn.x, trialBtn.y, trialBtn.w, trialBtn.h);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(216, 230, 223, 0.82)';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('試運転', trialBtn.x + trialBtn.w / 2, trialBtn.y + 16);
+
       // 右下：「※音声が出ます」（音ON/OFFボタンの上に配置）
       ctx.textAlign = 'right';
       ctx.fillStyle = '#ffd166';
@@ -165,11 +182,15 @@
     }
 
     drawNotchIndicator(ctx, game);
-    drawRunLog(ctx, game);
+    if (state !== GAME_STATES.RESULT) {
+      drawRunLog(ctx, game);
+    }
 
     ctx.textAlign = 'left';
     ctx.font = 'bold 13px monospace';
-    const hudText = `第${stationCount}/${targetStations}駅   連続停車: ${streak}   SCORE: ${(game.score || 0).toLocaleString()}`;
+    const hudText = game.isTrialRun
+      ? `試運転（第${stationCount}/${targetStations}駅）   SCORE: ---`
+      : `第${stationCount}/${targetStations}駅   連続停車: ${streak}   SCORE: ${(game.score || 0).toLocaleString()}`;
     ctx.fillStyle = 'rgba(215, 235, 224, 0.85)';
     ctx.fillText(hudText, 106, 34);
 
@@ -187,21 +208,30 @@
 
     if (state === GAME_STATES.RESULT) {
       const isFinalStation = stationCount >= targetStations;
+      const isTrial = Boolean(game.isTrialRun);
       ctx.fillStyle = 'rgba(14, 26, 21, 0.90)';
       ctx.fillRect(145, 66, W - 290, 254);
       ctx.strokeStyle = '#7aa893';
       ctx.lineWidth = 2;
       ctx.strokeRect(145, 66, W - 290, 254);
 
-      const overall = isFinalStation && ns.computeOverallEvaluation
+      const overall = isFinalStation && !isTrial && ns.computeOverallEvaluation
         ? ns.computeOverallEvaluation(game)
         : null;
-      const headlineText = isFinalStation && overall ? `総合評価：${overall.title}` : resultText;
-      const headlineSub = isFinalStation && overall ? overall.comment : resultSub;
+      const headlineText = isTrial
+        ? `試運転：${resultText}`
+        : isFinalStation && overall
+          ? `総合評価：${overall.title}`
+          : resultText;
+      const headlineSub = isTrial
+        ? resultSub
+        : isFinalStation && overall
+          ? overall.comment
+          : resultSub;
 
       ctx.textAlign = 'center';
       ctx.fillStyle = '#f4f1de';
-      ctx.font = isFinalStation ? 'bold 24px monospace' : 'bold 28px monospace';
+      ctx.font = isFinalStation || isTrial ? 'bold 24px monospace' : 'bold 28px monospace';
       ctx.fillText(headlineText, W / 2, 102);
 
       ctx.fillStyle = '#c2ded1';
@@ -210,7 +240,7 @@
 
       ctx.fillStyle = '#a8cbb9';
       ctx.font = 'bold 15px monospace';
-      ctx.fillText(`区間上限：${env.load.name} ／ ${env.slope.name}`, W / 2, 156);
+      ctx.fillText(`区間条件：${env.load.name} ／ ${env.slope.name}`, W / 2, 156);
 
       const stScore = game.lastStationScore;
       const addPt = stScore ? stScore.total : 0;
@@ -219,7 +249,45 @@
           ? ` [アシストOFF ×${stScore.multiplier}]`
           : '';
 
-      if (isFinalStation) {
+      if (isTrial) {
+        ctx.fillStyle = '#80ffdb';
+        ctx.font = 'bold 14px monospace';
+        ctx.fillText(
+          isFinalStation
+            ? `試運転完了（全${targetStations}駅・${env.stationName}）`
+            : `試運転 第${stationCount}/${targetStations}駅（${env.stationName}）`,
+          W / 2,
+          192
+        );
+
+        ctx.fillStyle = '#9bb8aa';
+        ctx.font = '12px monospace';
+        ctx.fillText('※試運転の成績はスコア・ランキングに反映されません', W / 2, 216);
+
+        ctx.fillStyle = '#ffd166';
+        ctx.font = 'bold 15px monospace';
+        ctx.fillText(
+          isFinalStation
+            ? '[ SPACEキー または クリックでタイトルへ ]'
+            : '[ SPACEキー または クリックで次の駅へ ]',
+          W / 2,
+          isFinalStation ? 272 : 250
+        );
+
+        if (!isFinalStation) {
+          const quitBtn = ns.RESULT_QUIT_BUTTON;
+          ctx.fillStyle = 'rgba(130, 42, 42, 0.88)';
+          ctx.fillRect(quitBtn.x, quitBtn.y, quitBtn.w, quitBtn.h);
+          ctx.strokeStyle = '#e67e7e';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(quitBtn.x, quitBtn.y, quitBtn.w, quitBtn.h);
+
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#ffdede';
+          ctx.font = 'bold 13px monospace';
+          ctx.fillText('運転をやめる', quitBtn.x + quitBtn.w / 2, quitBtn.y + 20);
+        }
+      } else if (isFinalStation) {
         ctx.fillStyle = '#80ffdb';
         ctx.font = 'bold 13px monospace';
         ctx.fillText(`最終駅（${resultText}）: +${addPt.toLocaleString()} pt${multTag}`, W / 2, 180);
@@ -406,6 +474,35 @@
     ctx.textBaseline = 'alphabetic';
   }
 
+  function drawMiniSignal(ctx, sigX, midY, signalAspect) {
+    const sigW = 26;
+    const sigH = 10;
+    const sigY = midY - sigH / 2;
+    ctx.fillStyle = '#18201c';
+    ctx.fillRect(sigX, sigY, sigW, sigH);
+    ctx.strokeStyle = '#3a4a42';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(sigX + 0.5, sigY + 0.5, sigW - 1, sigH - 1);
+
+    const slotColors = [null, null, null, null];
+    if (signalAspect === 'yellow') {
+      slotColors[2] = '#ffd166';
+    } else if (signalAspect === 'decel') {
+      slotColors[0] = '#ffd166';
+      slotColors[3] = '#38e57d';
+    } else {
+      slotColors[3] = '#38e57d';
+    }
+
+    for (let s = 0; s < 4; s++) {
+      const lx = sigX + 4.5 + s * 5.7;
+      ctx.fillStyle = slotColors[s] || '#252d29';
+      ctx.beginPath();
+      ctx.arc(lx, midY, 2.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   function drawRunLog(ctx, game) {
     const log = game.runLog;
     if (!log || log.length === 0) return;
@@ -413,7 +510,7 @@
     const x = 19;
     const startY = 170;
     const rowH = 14.5;
-    const panelW = 122;
+    const panelW = 186;
     const panelH = log.length * rowH + 8;
 
     ctx.save();
@@ -435,10 +532,10 @@
       ctx.fillStyle = '#d4e6dc';
       ctx.fillText(entry.stationName, x + 6, midY);
 
-      // 評価（右側）
+      // 評価（中央）
       const badgeW = 48;
       const badgeH = 12.5;
-      const badgeX = x + panelW - badgeW - 5;
+      const badgeX = x + 66;
       const badgeY = midY - badgeH / 2;
 
       if (grade === '真極上') {
@@ -494,6 +591,17 @@
             : '10px "Meiryo", "Hiragino Kaku Gothic ProN", sans-serif';
         ctx.fillStyle = st.text;
         ctx.fillText(grade, badgeX + badgeW / 2, midY + 0.5);
+      }
+
+      if (entry.conditionShort) {
+        ctx.textAlign = 'left';
+        ctx.font = '10px "Meiryo", "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillStyle = '#a8cbb9';
+        ctx.fillText(entry.conditionShort, badgeX + badgeW + 5, midY + 0.5);
+      }
+
+      if (entry.signalAspect) {
+        drawMiniSignal(ctx, x + panelW - 32, midY, entry.signalAspect);
       }
     });
 
@@ -703,9 +811,9 @@
     log.forEach((entry, i) => {
       const col = twoCols ? Math.floor(i / 6) : 0;
       const row = twoCols ? i % 6 : i;
-      const x = twoCols ? (col === 0 ? 96 : 416) : 190;
+      const x = twoCols ? (col === 0 ? 82 : 408) : 190;
       const y = startY + row * rowH;
-      const boxW = twoCols ? 286 : 420;
+      const boxW = twoCols ? 310 : 420;
 
       ctx.fillStyle = 'rgba(22, 36, 30, 0.85)';
       ctx.fillRect(x, y, boxW, 22);
@@ -730,7 +838,18 @@
       ctx.textAlign = 'center';
       ctx.fillStyle = detailGradeColors[entry.shortGrade] || '#d4e6dc';
       ctx.font = 'bold 12px "Meiryo", sans-serif';
-      ctx.fillText(entry.shortGrade, x + boxW * 0.58, y + 15);
+      ctx.fillText(entry.shortGrade, x + boxW * 0.38, y + 15);
+
+      if (entry.conditionShort) {
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#a8cbb9';
+        ctx.font = '11px "Meiryo", sans-serif';
+        ctx.fillText(entry.conditionShort, x + boxW * 0.52, y + 15);
+      }
+
+      if (entry.signalAspect) {
+        drawMiniSignal(ctx, x + boxW * 0.60, y + 11, entry.signalAspect);
+      }
 
       ctx.textAlign = 'right';
       ctx.fillStyle = '#d8e6df';
@@ -973,5 +1092,88 @@
     });
 
     ctx.restore();
+  }
+
+  function drawTrialModal(ctx, game) {
+    const W = ns.CANVAS_WIDTH;
+    ctx.fillStyle = 'rgba(10, 18, 14, 0.95)';
+    ctx.fillRect(68, 24, W - 136, 324);
+    ctx.strokeStyle = '#80ffdb';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(68, 24, W - 136, 324);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#80ffdb';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText('試運転設定（練習・スコア反映なし）', W / 2, 50);
+
+    const cfg = game.trialConfig || { loadIndex: 1, slopeIndex: 1, speedIndex: 1, stationIndex: 0 };
+
+    const drawOptionRow = (label, buttons, selectedIndex, getLabel) => {
+      const firstBtn = buttons[0];
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#edf5f0';
+      ctx.font = 'bold 14px monospace';
+      ctx.fillText(label, firstBtn.x - 16, firstBtn.y + 20);
+
+      buttons.forEach((btn) => {
+        const isSelected = selectedIndex === btn.index;
+        ctx.fillStyle = isSelected ? 'rgba(62, 110, 88, 0.95)' : 'rgba(20, 34, 28, 0.92)';
+        ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+        ctx.strokeStyle = isSelected ? '#ffd166' : '#6a9481';
+        ctx.lineWidth = isSelected ? 2.2 : 1.4;
+        ctx.strokeRect(btn.x, btn.y, btn.w, btn.h);
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = isSelected ? '#ffd166' : '#edf5f0';
+        ctx.font = 'bold 14px monospace';
+        ctx.fillText(getLabel(btn.index), btn.x + btn.w / 2, btn.y + 20);
+      });
+    };
+
+    drawOptionRow('乗車率：', ns.TRIAL_LOAD_BUTTONS, cfg.loadIndex, (idx) => {
+      const item = ns.LOAD_TYPES[idx];
+      return item ? item.name : '';
+    });
+    drawOptionRow('勾配：', ns.TRIAL_SLOPE_BUTTONS, cfg.slopeIndex, (idx) => {
+      const item = ns.SLOPE_TYPES[idx];
+      return item ? item.name : '';
+    });
+    drawOptionRow('進入速度：', ns.TRIAL_SPEED_BUTTONS, cfg.speedIndex, (idx) => {
+      const item = ns.TRIAL_SPEED_PRESETS[idx];
+      return item ? item.label : '';
+    });
+    drawOptionRow('練習駅数：', ns.TRIAL_STATION_BUTTONS, cfg.stationIndex ?? 0, (idx) => {
+      const item = ns.TRIAL_STATION_PRESETS[idx];
+      return item ? item.label : '';
+    });
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#9bb8aa';
+    ctx.font = '12px monospace';
+    ctx.fillText(
+      `アシスト：${game.assistEnabled ? 'ON' : 'OFF'}（タイトル設定） ／ ※スコア・ランキングには反映されません`,
+      W / 2,
+      254
+    );
+
+    const startBtn = ns.TRIAL_START_BUTTON;
+    ctx.fillStyle = 'rgba(255, 209, 102, 0.22)';
+    ctx.fillRect(startBtn.x, startBtn.y, startBtn.w, startBtn.h);
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(startBtn.x, startBtn.y, startBtn.w, startBtn.h);
+    ctx.fillStyle = '#ffd166';
+    ctx.font = 'bold 14px monospace';
+    ctx.fillText('試運転を開始', startBtn.x + startBtn.w / 2, startBtn.y + 22);
+
+    const closeBtn = ns.TRIAL_CLOSE_BUTTON;
+    ctx.fillStyle = 'rgba(34, 54, 45, 0.9)';
+    ctx.fillRect(closeBtn.x, closeBtn.y, closeBtn.w, closeBtn.h);
+    ctx.strokeStyle = '#7aa893';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(closeBtn.x, closeBtn.y, closeBtn.w, closeBtn.h);
+    ctx.fillStyle = '#d8e6df';
+    ctx.fillText('閉じる [ ESC ]', closeBtn.x + closeBtn.w / 2, closeBtn.y + 22);
   }
 })(window.SubwayGame = window.SubwayGame || {});

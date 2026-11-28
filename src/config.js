@@ -5,7 +5,7 @@
   ns.CANVAS_WIDTH = 800;
   ns.CANVAS_HEIGHT = 600;
   ns.VIEW_HEIGHT = 365;
-  ns.GAME_VERSION = 'Ver.0.80a';
+  ns.GAME_VERSION = 'Ver.0.82';
   ns.LAST_UPDATED = '2026-11-28';
 
   ns.GAME_STATES = {
@@ -98,8 +98,47 @@
   ns.TITLE_HELP_BUTTON = { x: 316, y: 256, w: 168, h: 36 };
   ns.TITLE_SCORE_BUTTON = { x: 496, y: 256, w: 168, h: 36 };
   ns.TITLE_ABOUT_BUTTON = { x: 20, y: 332, w: 152, h: 26 };
+  ns.TITLE_TRIAL_BUTTON = { x: 92, y: 298, w: 96, h: 24 };
   ns.TITLE_HELP_CLOSE_BUTTON = { x: 310, y: 274, w: 180, h: 34 };
   ns.MODAL_CLOSE_BUTTON = { x: 310, y: 304, w: 180, h: 32 };
+
+  /** 試運転設定の進入速度プリセット（3段階） */
+  ns.TRIAL_SPEED_PRESETS = [
+    { label: '低速', kmh: 44 },
+    { label: '中速', kmh: 53 },
+    { label: '高速', kmh: 62 },
+  ];
+
+  /** 試運転設定の練習駅数プリセット（1〜3駅） */
+  ns.TRIAL_STATION_PRESETS = [
+    { label: '1駅', count: 1 },
+    { label: '2駅', count: 2 },
+    { label: '3駅', count: 3 },
+  ];
+
+  /** 試運転モーダルのボタン座標 */
+  ns.TRIAL_LOAD_BUTTONS = [
+    { index: 0, x: 224, y: 68, w: 154, h: 30 },
+    { index: 1, x: 392, y: 68, w: 154, h: 30 },
+    { index: 2, x: 560, y: 68, w: 154, h: 30 },
+  ];
+  ns.TRIAL_SLOPE_BUTTONS = [
+    { index: 0, x: 224, y: 108, w: 154, h: 30 },
+    { index: 1, x: 392, y: 108, w: 154, h: 30 },
+    { index: 2, x: 560, y: 108, w: 154, h: 30 },
+  ];
+  ns.TRIAL_SPEED_BUTTONS = [
+    { index: 0, x: 224, y: 148, w: 154, h: 30 },
+    { index: 1, x: 392, y: 148, w: 154, h: 30 },
+    { index: 2, x: 560, y: 148, w: 154, h: 30 },
+  ];
+  ns.TRIAL_STATION_BUTTONS = [
+    { index: 0, x: 224, y: 188, w: 154, h: 30 },
+    { index: 1, x: 392, y: 188, w: 154, h: 30 },
+    { index: 2, x: 560, y: 188, w: 154, h: 30 },
+  ];
+  ns.TRIAL_START_BUTTON = { x: 170, y: 292, w: 210, h: 34 };
+  ns.TRIAL_CLOSE_BUTTON = { x: 420, y: 292, w: 210, h: 34 };
   ns.SCORE_BOARD_TABS = [
     { index: 0, x: 120, y: 62, w: 170, h: 26 },
     { index: 1, x: 315, y: 62, w: 170, h: 26 },

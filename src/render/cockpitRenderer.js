@@ -311,7 +311,13 @@
   ns.drawAnnouncementSubtitle = function drawAnnouncementSubtitle(ctx, game, cx, topY) {
     const { GAME_STATES } = ns;
     const { state, announcement, env } = game;
-    if (state === GAME_STATES.TITLE || state === GAME_STATES.RESULT) return;
+    if (
+      state === GAME_STATES.TITLE ||
+      state === GAME_STATES.DEPARTING ||
+      state === GAME_STATES.RESULT
+    ) {
+      return;
+    }
     if (!announcement || !announcement.started) return;
 
     const { subtitleDelay, firstDuration, secondDuration } = ns.ANNOUNCEMENT_CONFIG;

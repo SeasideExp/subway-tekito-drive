@@ -14,10 +14,24 @@
 
   /**
    * 候補駅プールから途中駅をランダム抽選し、終着駅を必ず最後に配置して路線を生成する
+   * terminalId に null を渡した場合は終着駅を固定せず全有効駅からランダム抽選する
    */
   ns.createRandomRoute = function createRandomRoute(pool, count = 12, terminalId = ns.TERMINAL_STATION_ID) {
     const activePool = pool.filter((station) => station && station.name !== null);
     if (activePool.length === 0 || count <= 0) return [];
+
+    if (terminalId === null) {
+      const selected = [];
+      while (selected.length < count) {
+        selected.push(...shuffleCopy(activePool));
+      }
+      return selected.slice(0, count).map((station, index) => ({
+        ...station,
+        order: index + 1,
+        doorSide: Math.random() < 0.5 ? 'left' : 'right',
+        load: pickRandom(ns.LOAD_TYPES),
+      }));
+    }
 
     const terminalStation =
       activePool.find((station) => station.id === terminalId) ||
@@ -201,6 +215,9 @@
       stationMaxStrap: 0,
       resultLockTimer: 0,
       copyFeedbackUntil: 0,
+      showTrialModal: false,
+      isTrialRun: false,
+      trialConfig: { loadIndex: 1, slopeIndex: 1, speedIndex: 1, stationIndex: 0 },
       resultText: '',
       resultSub: '',
     };
@@ -221,6 +238,8 @@
     game.showAbout = false;
     game.showScoreBoard = false;
     game.showScoreDetail = false;
+    game.showTrialModal = false;
+    game.isTrialRun = false;
     game.route = [];
     game.runLog = [];
     game.score = 0;
@@ -286,12 +305,20 @@
     const platformSide = routeStation.doorSide || 'left';
     const exitSide = platformSide === 'right' ? '右' : '左';
     const stationTheme = pickRandom(ns.STATION_THEMES);
-    const load = routeStation.load || pickRandom(ns.LOAD_TYPES);
-    const slope = pickRandom(ns.SLOPE_TYPES);
+    let load = routeStation.load || pickRandom(ns.LOAD_TYPES);
+    let slope = pickRandom(ns.SLOPE_TYPES);
     const visibility = pickRandom(ns.VISIBILITY_TYPES);
 
-    const initSpeedKmh =
+    let initSpeedKmh =
       ns.STATION_CONFIG.initSpeedMinKmh + Math.random() * ns.STATION_CONFIG.initSpeedRangeKmh;
+    if (game.isTrialRun && game.trialConfig) {
+      load = ns.LOAD_TYPES[game.trialConfig.loadIndex] || load;
+      slope = ns.SLOPE_TYPES[game.trialConfig.slopeIndex] || slope;
+      const preset = ns.TRIAL_SPEED_PRESETS[game.trialConfig.speedIndex];
+      if (preset) {
+        initSpeedKmh = preset.kmh;
+      }
+    }
     const initSpeedMs = initSpeedKmh / 3.6;
     let signalAspect = 'green';
     if (initSpeedKmh < ns.STATION_CONFIG.yellowSignalMaxKmh) {
