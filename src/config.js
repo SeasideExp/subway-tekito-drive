@@ -5,7 +5,7 @@
   ns.CANVAS_WIDTH = 800;
   ns.CANVAS_HEIGHT = 600;
   ns.VIEW_HEIGHT = 365;
-  ns.GAME_VERSION = 'Ver.0.80';
+  ns.GAME_VERSION = 'Ver.0.80a';
   ns.LAST_UPDATED = '2026-11-28';
 
   ns.GAME_STATES = {
