@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>メトロ、トメルダケ Ver.0.80</title>
+  <link rel="stylesheet" href="./styles/main.css">
+</head>
+<body>
+  <div id="wrap">
+    <canvas id="game" width="800" height="600"></canvas>
+    <button id="mute-btn" type="button">音: ON [M]</button>
+    <div id="error-box"></div>
+  </div>
+  <script defer src="./src/config.js"></script>
+  <script defer src="./src/stationVoices.js"></script>
+  <script defer src="./src/audio.js"></script>
+  <script defer src="./src/bgm/game-bgm-engine.js"></script>
+  <script defer src="./src/bgm/bgm_imp_midnight_rabbit_full_120bpm.js"></script>
+  <script defer src="./src/bgmPlayer.js"></script>
+  <script defer src="./src/announcementAudio.js"></script>
+  <script defer src="./src/gameState.js"></script>
+  <script defer src="./src/physics.js"></script>
+  <script defer src="./src/render/tunnelRenderer.js"></script>
+  <script defer src="./src/render/cockpitRenderer.js"></script>
+  <script defer src="./src/render/overlayRenderer.js"></script>
+  <script defer src="./src/main.js"></script>
+</body>
+</html>
