@@ -315,6 +315,7 @@
 
     playThud(intensity = 1.0) {
       if (!this.initialized) return;
+      const safeIntensity = Math.max(0.01, Number(intensity) || 0);
       const now = this.ctx.currentTime;
 
       const osc = this.ctx.createOscillator();
@@ -322,7 +323,7 @@
       osc.type = 'sine';
       osc.frequency.setValueAtTime(95, now);
       osc.frequency.exponentialRampToValueAtTime(24, now + 0.28);
-      g.gain.setValueAtTime(0.45 * intensity, now);
+      g.gain.setValueAtTime(0.45 * safeIntensity, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
       osc.connect(g);
       g.connect(this.nodes.master);
@@ -336,7 +337,7 @@
       flt.frequency.value = 460;
       flt.Q.value = 1.4;
       const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(0.32 * intensity, now);
+      ng.gain.setValueAtTime(0.32 * safeIntensity, now);
       ng.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
       src.connect(flt);
       flt.connect(ng);

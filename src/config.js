@@ -5,8 +5,8 @@
   ns.CANVAS_WIDTH = 800;
   ns.CANVAS_HEIGHT = 600;
   ns.VIEW_HEIGHT = 365;
-  ns.GAME_VERSION = 'Ver.0.82';
-  ns.LAST_UPDATED = '2026-11-28';
+  ns.GAME_VERSION = 'Ver.0.85';
+  ns.LAST_UPDATED = '2026-12-01';
 
   ns.GAME_STATES = {
     TITLE: 'TITLE',
@@ -116,29 +116,56 @@
     { label: '3駅', count: 3 },
   ];
 
+  /** 試運転設定の駅形状プリセット */
+  ns.TRIAL_CURVE_PRESETS = [
+    { label: '直線', isCurve: false },
+    { label: '曲線', isCurve: true },
+  ];
+
+  /** 曲線駅パラメータ */
+  ns.CURVE_CONFIG = {
+    chance: 0.30,
+    minRadius: 380,
+    maxRadius: 540,
+    trialRadius: 420,
+    sharpMinRadius: 210,
+    sharpMaxRadius: 280,
+    sharpTrialRadius: 230,
+    transitionLen: 55,
+    maxCantM: 0.065,
+    sharpMaxCantM: 0.085,
+    gaugeM: 1.435,
+    stepM: 4.0,
+    totalLenM: 480,
+  };
+
   /** 試運転モーダルのボタン座標 */
   ns.TRIAL_LOAD_BUTTONS = [
-    { index: 0, x: 224, y: 68, w: 154, h: 30 },
-    { index: 1, x: 392, y: 68, w: 154, h: 30 },
-    { index: 2, x: 560, y: 68, w: 154, h: 30 },
+    { index: 0, x: 224, y: 62, w: 154, h: 28 },
+    { index: 1, x: 392, y: 62, w: 154, h: 28 },
+    { index: 2, x: 560, y: 62, w: 154, h: 28 },
   ];
   ns.TRIAL_SLOPE_BUTTONS = [
-    { index: 0, x: 224, y: 108, w: 154, h: 30 },
-    { index: 1, x: 392, y: 108, w: 154, h: 30 },
-    { index: 2, x: 560, y: 108, w: 154, h: 30 },
+    { index: 0, x: 224, y: 98, w: 154, h: 28 },
+    { index: 1, x: 392, y: 98, w: 154, h: 28 },
+    { index: 2, x: 560, y: 98, w: 154, h: 28 },
   ];
   ns.TRIAL_SPEED_BUTTONS = [
-    { index: 0, x: 224, y: 148, w: 154, h: 30 },
-    { index: 1, x: 392, y: 148, w: 154, h: 30 },
-    { index: 2, x: 560, y: 148, w: 154, h: 30 },
+    { index: 0, x: 224, y: 134, w: 154, h: 28 },
+    { index: 1, x: 392, y: 134, w: 154, h: 28 },
+    { index: 2, x: 560, y: 134, w: 154, h: 28 },
   ];
   ns.TRIAL_STATION_BUTTONS = [
-    { index: 0, x: 224, y: 188, w: 154, h: 30 },
-    { index: 1, x: 392, y: 188, w: 154, h: 30 },
-    { index: 2, x: 560, y: 188, w: 154, h: 30 },
+    { index: 0, x: 224, y: 170, w: 154, h: 28 },
+    { index: 1, x: 392, y: 170, w: 154, h: 28 },
+    { index: 2, x: 560, y: 170, w: 154, h: 28 },
   ];
-  ns.TRIAL_START_BUTTON = { x: 170, y: 292, w: 210, h: 34 };
-  ns.TRIAL_CLOSE_BUTTON = { x: 420, y: 292, w: 210, h: 34 };
+  ns.TRIAL_CURVE_BUTTONS = [
+    { index: 0, x: 224, y: 206, w: 238, h: 28 },
+    { index: 1, x: 476, y: 206, w: 238, h: 28 },
+  ];
+  ns.TRIAL_START_BUTTON = { x: 170, y: 294, w: 210, h: 34 };
+  ns.TRIAL_CLOSE_BUTTON = { x: 420, y: 294, w: 210, h: 34 };
   ns.SCORE_BOARD_TABS = [
     { index: 0, x: 120, y: 62, w: 170, h: 26 },
     { index: 1, x: 315, y: 62, w: 170, h: 26 },

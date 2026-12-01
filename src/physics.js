@@ -6,6 +6,51 @@
   }
   ns.triggerFlash = triggerFlash;
 
+  function prepareDepartureState(game, route, targetStations, isTrialRun) {
+    const { GAME_STATES } = ns;
+    const { train, fx } = game;
+    if (game.doorTimerId) {
+      clearTimeout(game.doorTimerId);
+      game.doorTimerId = null;
+    }
+    game.isTrialRun = Boolean(isTrialRun);
+    game.showTrialModal = false;
+    game.targetStations = targetStations;
+    game.route = route;
+    game.runLog = [];
+    game.score = 0;
+    game.lastStationScore = null;
+    game.isNewRecord = false;
+    game.stationCount = 0;
+    game.streak = 0;
+    game.resultLockTimer = 0;
+    game.copyFeedbackUntil = 0;
+    game.env.isCurve = false;
+    game.env.isSharpCurve = false;
+    game.env.track = null;
+    train.pos = 0;
+    train.speed = 0;
+    train.brakePressure = 0;
+    train.targetPressure = 0;
+    train.decel = 0;
+    train.notchIndex = ns.NOTCH_INDEX.COAST;
+    train.lastJointPos = 0;
+    train.passedPoint = false;
+    train.doorOpen = false;
+    fx.strapAngle = 0;
+    fx.strapVel = 0;
+    fx.shakeMag = 0;
+    fx.shakeX = 0;
+    fx.shakeY = 0;
+    fx.pitchY = 0;
+    fx.pitchVel = 0;
+    fx.flashText = '';
+    fx.flashTimer = 0;
+    fx.lampFlash = 0;
+    game.departTimer = 2.5;
+    game.state = GAME_STATES.DEPARTING;
+  }
+
   /**
    * プレイヤーの主操作（Space / クリック）を現在の状態に応じて処理する
    */
@@ -21,31 +66,8 @@
     if (state === GAME_STATES.TITLE) {
       if (announcementPlayer) announcementPlayer.stop();
       const course = ns.COURSES[game.selectedCourseIndex] || ns.COURSES[0];
-      game.targetStations = course.stations;
-      game.isTrialRun = false;
-      game.showTrialModal = false;
-      game.route = ns.createRandomRoute(ns.STATION_POOL, game.targetStations);
-      game.runLog = [];
-      game.score = 0;
-      game.lastStationScore = null;
-      game.isNewRecord = false;
-      game.stationCount = 0;
-      game.streak = 0;
-      game.resultLockTimer = 0;
-      train.pos = 0;
-      train.speed = 0;
-      train.brakePressure = 0;
-      train.targetPressure = 0;
-      train.decel = 0;
-      fx.shakeMag = 0;
-      fx.shakeX = 0;
-      fx.shakeY = 0;
-      fx.pitchY = 0;
-      fx.pitchVel = 0;
-      fx.flashTimer = 0;
-      fx.lampFlash = 0;
-      game.departTimer = 2.5;
-      game.state = GAME_STATES.DEPARTING;
+      const route = ns.createRandomRoute(ns.STATION_POOL, course.stations);
+      prepareDepartureState(game, route, course.stations, false);
       audio.playDepartureSignal();
       return;
     }
@@ -148,7 +170,7 @@
   };
 
   /**
-   * 試運転モード（1駅練習・スコア反映なし）を開始する
+   * 試運転モード（1〜3駅練習・スコア反映なし）を開始する
    */
   ns.startTrialRun = function startTrialRun(game, audio, announcementPlayer) {
     audio.init();
@@ -157,36 +179,11 @@
       announcementPlayer.stop();
     }
 
-    const { GAME_STATES } = ns;
-    const { train, fx } = game;
     const stationPreset =
       ns.TRIAL_STATION_PRESETS[(game.trialConfig && game.trialConfig.stationIndex) || 0] ||
       ns.TRIAL_STATION_PRESETS[0];
-    game.isTrialRun = true;
-    game.showTrialModal = false;
-    game.targetStations = stationPreset.count;
-    game.route = ns.createRandomRoute(ns.STATION_POOL, game.targetStations, null);
-    game.runLog = [];
-    game.score = 0;
-    game.lastStationScore = null;
-    game.isNewRecord = false;
-    game.stationCount = 0;
-    game.streak = 0;
-    game.resultLockTimer = 0;
-    train.pos = 0;
-    train.speed = 0;
-    train.brakePressure = 0;
-    train.targetPressure = 0;
-    train.decel = 0;
-    fx.shakeMag = 0;
-    fx.shakeX = 0;
-    fx.shakeY = 0;
-    fx.pitchY = 0;
-    fx.pitchVel = 0;
-    fx.flashTimer = 0;
-    fx.lampFlash = 0;
-    game.departTimer = 2.5;
-    game.state = GAME_STATES.DEPARTING;
+    const route = ns.createRandomRoute(ns.STATION_POOL, stationPreset.count, null);
+    prepareDepartureState(game, route, stationPreset.count, true);
     audio.playDepartureSignal();
   };
 
@@ -574,15 +571,16 @@
         } else if (env.load.code === 2) {
           partKeys.push({ pause: 1.0 }, 'crowd_high');
         }
+        const currentAnnouncement = game.announcement;
         announcementPlayer
           .playSequence(partKeys, {
             onAudioStart: () => {
-              game.announcement.waitingForAudio = false;
+              currentAnnouncement.waitingForAudio = false;
             },
           })
           .catch(() => {})
           .finally(() => {
-            game.announcement.waitingForAudio = false;
+            currentAnnouncement.waitingForAudio = false;
           });
       }
     } else if (game.announcement.started) {

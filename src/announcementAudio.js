@@ -13,6 +13,8 @@
       this.masterVolume = 0.25;
       this.buffers = new Map();
       this.activeSources = [];
+      this.pendingTimers = [];
+      this.pendingResolvers = [];
       this.currentUtterance = null;
       this.playbackId = 0;
       this.muted = false;
@@ -67,12 +69,22 @@
         window.speechSynthesis.cancel();
       }
       this.currentUtterance = null;
+      this.pendingTimers.forEach((id) => clearTimeout(id));
+      this.pendingTimers = [];
       this.activeSources.forEach((src) => {
         try {
+          src.onended = null;
           src.stop();
         } catch (_) {}
       });
       this.activeSources = [];
+      const resolvers = this.pendingResolvers;
+      this.pendingResolvers = [];
+      resolvers.forEach((fn) => {
+        try {
+          fn();
+        } catch (_) {}
+      });
     }
 
     async playSequence(partKeys, options = {}) {
@@ -142,7 +154,21 @@
           resolve();
           return;
         }
-        setTimeout(resolve, sec * 1000);
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          const rIdx = this.pendingResolvers.indexOf(finish);
+          if (rIdx >= 0) this.pendingResolvers.splice(rIdx, 1);
+          resolve();
+        };
+        this.pendingResolvers.push(finish);
+        const timerId = setTimeout(() => {
+          const tIdx = this.pendingTimers.indexOf(timerId);
+          if (tIdx >= 0) this.pendingTimers.splice(tIdx, 1);
+          finish();
+        }, sec * 1000);
+        this.pendingTimers.push(timerId);
       });
     }
 
@@ -230,6 +256,16 @@
       }
 
       return new Promise((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          const rIdx = this.pendingResolvers.indexOf(finish);
+          if (rIdx >= 0) this.pendingResolvers.splice(rIdx, 1);
+          resolve();
+        };
+        this.pendingResolvers.push(finish);
+
         let scheduleTime = this.ctx.currentTime + 0.03;
         if (this.batchStartCtxTime === null) {
           this.batchStartCtxTime = scheduleTime;
@@ -255,7 +291,7 @@
             const idx = this.activeSources.indexOf(source);
             if (idx >= 0) this.activeSources.splice(idx, 1);
             if (i === lastAudioIndex) {
-              resolve();
+              finish();
             }
           };
 

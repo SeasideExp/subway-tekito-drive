@@ -263,6 +263,9 @@
       }
       e.preventDefault();
       const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        return;
+      }
       const cx = ((e.clientX - rect.left) / rect.width) * CANVAS_WIDTH;
       const cy = ((e.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
 
@@ -292,6 +295,13 @@
           const hitStation = ns.TRIAL_STATION_BUTTONS.find((b) => inRect(cx, cy, b));
           if (hitStation) {
             game.trialConfig.stationIndex = hitStation.index;
+            unlockAudioOnGesture();
+            audio.playHandleClunk();
+            return;
+          }
+          const hitCurve = ns.TRIAL_CURVE_BUTTONS.find((b) => inRect(cx, cy, b));
+          if (hitCurve) {
+            game.trialConfig.curveIndex = hitCurve.index;
             unlockAudioOnGesture();
             audio.playHandleClunk();
             return;
@@ -416,7 +426,9 @@
             }
             unlockAudioOnGesture();
             audio.playHandleClunk();
+            return;
           }
+          unlockAudioOnGesture();
           return;
         }
 
@@ -437,6 +449,7 @@
             audio.playHandleClunk();
             return;
           }
+          unlockAudioOnGesture();
           return;
         }
 

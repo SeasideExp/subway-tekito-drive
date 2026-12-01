@@ -9,7 +9,8 @@
 
     const isIdleView = state === GAME_STATES.TITLE || state === GAME_STATES.DEPARTING;
 
-    ctx.fillStyle = isIdleView ? '#0d1311' : (env.visibility.tint || '#0d1311');
+    const bgTint = isIdleView ? '#0d1311' : (env.visibility.tint || '#0d1311');
+    ctx.fillStyle = bgTint;
     ctx.fillRect(0, 0, W, VIEW_HEIGHT);
 
     const slopeOffsetY = isIdleView ? 0 : -env.slope.code * 18;
@@ -25,14 +26,42 @@
     const TUNNEL_H_TOP = 2.3;
     const TUNNEL_H_BOT = 1.65;
 
+    const basePos = isIdleView ? 0 : train.pos;
+    const useCurve = Boolean(!isIdleView && env.isCurve && env.track && ns.sampleTrack);
+    const camPt = useCurve ? ns.sampleTrack(env.track, basePos) : null;
+    const cosCamT = camPt ? Math.cos(camPt.theta) : 1;
+    const sinCamT = camPt ? Math.sin(camPt.theta) : 0;
+    const cosCamP = camPt ? camPt.cosPhi : 1;
+    const sinCamP = camPt ? camPt.sinPhi : 0;
+
     function proj(x, y, z) {
-      const s = FOV / Math.max(0.5, z);
-      return { x: vx + x * s, y: vy - y * s, s };
+      if (!useCurve) {
+        const s = FOV / Math.max(0.5, z);
+        return { x: vx + x * s, y: vy - y * s, s };
+      }
+      const pt = ns.sampleTrack(env.track, basePos + z);
+      const rx = x * pt.cosPhi + y * pt.sinPhi;
+      const ry = y * pt.cosPhi - x * pt.sinPhi;
+      const wx = pt.x + pt.nx * rx;
+      const wy = ry;
+      const wz = pt.z + pt.nz * rx;
+
+      const dx = wx - camPt.x;
+      const dz = wz - camPt.z;
+      const localX0 = dx * cosCamT - dz * sinCamT;
+      const localZ = dx * sinCamT + dz * cosCamT;
+      const localX = localX0 * cosCamP - wy * sinCamP;
+      const localY = wy * cosCamP + localX0 * sinCamP;
+
+      const s = FOV / Math.max(0.5, localZ);
+      return { x: vx + localX * s, y: vy - localY * s, s };
     }
 
-    const STEP = 7;
+    const GRID_STEP = 7;
+    const SUB_STEPS = 3;
+    const SLEEPER_STEP = GRID_STEP / SUB_STEPS;
+    const STEP = useCurve ? (env.isSharpCurve ? 3.5 : 4.5) : GRID_STEP;
     const FAR_Z = 210;
-    const basePos = isIdleView ? 0 : train.pos;
     const startIdx = Math.floor((basePos + FAR_Z) / STEP);
     const endIdx = Math.floor((basePos + 1.2) / STEP);
     const isRightPlatform = env.platformSide === 'right';
@@ -116,15 +145,15 @@
       ctx.fill();
     }
 
-    function drawExitPassageAndSign() {
+    function drawExitPassage() {
       const exitZ = exitWorldZ - basePos;
-      if (exitZ <= 1.5 || exitZ >= 150) return;
+      const gateFarZ = exitZ + 2.2;
+      const gateNearZ = Math.max(1.2, exitZ - 2.2);
+      if (gateFarZ <= 1.5 || gateNearZ >= 150) return;
 
-      const exitFade = Math.max(0.2, Math.min(1, 1 - exitZ / 150));
+      const exitFade = Math.max(0.2, Math.min(1, 1 - gateNearZ / 150));
 
       // 1. サイン横の出口通路・階段口（壁側）
-      const gateNearZ = Math.max(1.2, exitZ - 2.2);
-      const gateFarZ = exitZ + 2.2;
       const gWallX = sideSign * 4.38;
       const gTopY = 1.65;
       const gBotY = -0.55;
@@ -147,7 +176,8 @@
       ctx.stroke();
 
       // 階段・奥のほのかな明かり
-      const stepMid = proj(gWallX, 0.35, exitZ + 0.5);
+      const stepMidZ = Math.max(1.25, exitZ + 0.5);
+      const stepMid = proj(gWallX, 0.35, stepMidZ);
       ctx.fillStyle = `rgba(255, 225, 140, ${0.22 * exitFade})`;
       ctx.beginPath();
       ctx.arc(stepMid.x, stepMid.y, Math.max(2, 0.45 * stepMid.s), 0, Math.PI * 2);
@@ -155,8 +185,10 @@
 
       for (let s = 1; s <= 4; s++) {
         const sy = gBotY + s * 0.22;
-        const sn = proj(gWallX, sy, gateNearZ + s * 0.35);
-        const sf = proj(gWallX, sy, gateFarZ - 0.2);
+        const stepNear = Math.min(gateFarZ - 0.1, gateNearZ + s * 0.35);
+        const stepFar = Math.max(stepNear + 0.05, gateFarZ - 0.2);
+        const sn = proj(gWallX, sy, stepNear);
+        const sf = proj(gWallX, sy, stepFar);
         ctx.strokeStyle = `rgba(${Math.round(70 * exitFade)}, ${Math.round(78 * exitFade)}, ${Math.round(72 * exitFade)}, 0.85)`;
         ctx.lineWidth = Math.max(1, 0.04 * sn.s);
         ctx.beginPath();
@@ -164,6 +196,13 @@
         ctx.lineTo(sf.x, sf.y);
         ctx.stroke();
       }
+    }
+
+    function drawExitSign() {
+      const exitZ = exitWorldZ - basePos;
+      if (exitZ <= 1.5 || exitZ >= 150) return;
+
+      const exitFade = Math.max(0.2, Math.min(1, 1 - exitZ / 150));
 
       // 2. 上部の黄色い吊り下げサイン（左右ホームどちらでも吊りワイヤーが交差しないよう計算）
       const signCenterX = sideSign * 2.75;
@@ -303,7 +342,10 @@
       ctx.stroke();
     }
 
-    function drawSlice(sNear, sFar, isHome, idx, gridWzNear) {
+    const drawnOppBoards = new Set();
+    let drawnExitPassage = false;
+
+    function drawSlice(sNear, sFar, isHome) {
       const zFar = sFar - basePos;
       const zNear = Math.max(1.2, sNear - basePos);
       if (zFar <= 1.2 || zFar <= zNear + 0.001) return;
@@ -322,6 +364,9 @@
       const nTR = proj(rightW, topH, zNear);
       const nBR = proj(rightW, -TUNNEL_H_BOT, zNear);
       const nBL = proj(-leftW, -TUNNEL_H_BOT, zNear);
+
+      const firstGridIdx = Math.ceil((sNear - 0.0001) / GRID_STEP);
+      const lastGridIdx = Math.floor((sFar - 0.0001) / GRID_STEP);
 
       if (isHome) {
         const sMid = (sNear + sFar) * 0.5;
@@ -344,7 +389,8 @@
         ctx.closePath();
         ctx.fill();
 
-        const wallShade = (idx % 2 === 0 ? 1.0 : 0.88) * dirtyFactor;
+        const wallGridIdx = Math.floor(sMid / GRID_STEP);
+        const wallShade = (wallGridIdx % 2 === 0 ? 1.0 : 0.88) * dirtyFactor;
         const hw = isDirtyZone ? theme.homeWallDirty : theme.homeWall;
         const homeWallColor = `rgba(${Math.round(hw[0] * depthFade * wallShade)}, ${Math.round(hw[1] * depthFade * wallShade)}, ${Math.round(hw[2] * depthFade * wallShade)}, 0.96)`;
         const oppWallColor = `rgba(${Math.round(theme.oppWall[0] * depthFade * dirtyFactor)}, ${Math.round(theme.oppWall[1] * depthFade * dirtyFactor)}, ${Math.round(theme.oppWall[2] * depthFade * dirtyFactor)}, 0.96)`;
@@ -423,35 +469,51 @@
         ctx.closePath();
         ctx.fill();
 
-        // 汚れた両端エリアでは天井照明も少し暗く（または間引き）する
-        if (Math.abs(sNear - gridWzNear) < 0.001 && (!isDirtyZone || idx % 2 === 0)) {
-          const l1 = proj(sideSign * 2.4, topH - 0.05, zNear);
-          const l2 = proj(sideSign * 1.2, topH - 0.05, zNear);
-          ctx.strokeStyle = `rgba(255, 250, 225, ${Math.min(1, depthFade * (isDirtyZone ? 0.65 : 1.25))})`;
-          ctx.lineWidth = Math.max(1.5, 4.5 * (FOV / zNear) * 0.035);
-          ctx.beginPath();
-          ctx.moveTo(l1.x, l1.y);
-          ctx.lineTo(l2.x, l2.y);
-          ctx.stroke();
+        // 汚れた両端エリアでは天井照明も少し暗く（または間引き）する（7mピッチ固定）
+        for (let gIdx = lastGridIdx; gIdx >= firstGridIdx; gIdx--) {
+          const gZ = gIdx * GRID_STEP;
+          const zGrid = gZ - basePos;
+          if (zGrid <= 1.2) continue;
+          const gFade = Math.max(0.05, Math.min(1, 1 - zGrid / FAR_Z));
+          if (!isDirtyZone || gIdx % 2 === 0) {
+            const l1 = proj(sideSign * 2.4, topH - 0.05, zGrid);
+            const l2 = proj(sideSign * 1.2, topH - 0.05, zGrid);
+            ctx.strokeStyle = `rgba(255, 250, 225, ${Math.min(1, gFade * (isDirtyZone ? 0.65 : 1.25))})`;
+            ctx.lineWidth = Math.max(1.5, 4.5 * (FOV / zGrid) * 0.035);
+            ctx.beginPath();
+            ctx.moveTo(l1.x, l1.y);
+            ctx.lineTo(l2.x, l2.y);
+            ctx.stroke();
+          }
         }
 
-        // ホーム内の壁面・構造物・乗客を奥行き（スライス）順に描画して柱貫通・壁面食われを防止
-        oppBoardZs.forEach((bz) => {
-          const frontZ = Math.max(env.homeStart, bz - 2.1);
-          const inSlice =
-            (frontZ > sNear && frontZ <= sFar) ||
-            (Math.abs(frontZ - env.homeStart) < 0.001 && Math.abs(sNear - env.homeStart) < 0.001);
-          if (inSlice) {
+        // ホーム内の壁面・構造物・乗客を奥行き（スライス）順に描画して柱貫通・壁面食われ・手前消失を防止
+        oppBoardZs.forEach((bz, bIdx) => {
+          if (drawnOppBoards.has(bIdx)) return;
+          if (bz + 2.1 <= basePos + 1.5) return;
+          const anchorZ = Math.max(
+            env.homeStart,
+            Math.min(bz + 2.1, Math.max(bz - 2.1, basePos + 1.25))
+          );
+          if (anchorZ >= sNear && anchorZ <= sFar) {
+            drawnOppBoards.add(bIdx);
             drawOppositeBoard(bz);
           }
         });
 
-        const exitFrontZ = Math.max(env.homeStart, exitWorldZ - 2.2);
-        const exitInSlice =
-          (exitFrontZ > sNear && exitFrontZ <= sFar) ||
-          (Math.abs(exitFrontZ - env.homeStart) < 0.001 && Math.abs(sNear - env.homeStart) < 0.001);
-        if (exitInSlice) {
-          drawExitPassageAndSign();
+        if (!drawnExitPassage && exitWorldZ + 2.2 > basePos + 1.5) {
+          const exitAnchorZ = Math.max(
+            env.homeStart,
+            Math.min(exitWorldZ + 2.2, Math.max(exitWorldZ - 2.2, basePos + 1.25))
+          );
+          if (exitAnchorZ >= sNear && exitAnchorZ <= sFar) {
+            drawnExitPassage = true;
+            drawExitPassage();
+          }
+        }
+
+        if (exitWorldZ > sNear && exitWorldZ <= sFar) {
+          drawExitSign();
         }
 
         for (let pi = 0; pi < env.passengers.length; pi++) {
@@ -461,30 +523,44 @@
           }
         }
 
-        // 柱（スライス手前側にあるため、奥の乗客・出口看板より後に描画）
-        if (idx % 2 === 0 && Math.abs(sNear - gridWzNear) < 0.001 && sNear - basePos > 1.2) {
-          const colTop = proj(sideSign * 2.9, topH, zNear);
-          const colBot = proj(sideSign * 2.9, pTopY, zNear);
+        // 柱（7mピッチの偶数位置＝14m間隔で配置し、円柱もカント角に追従）
+        for (let gIdx = lastGridIdx; gIdx >= firstGridIdx; gIdx--) {
+          if (gIdx % 2 !== 0) continue;
+          const gZ = gIdx * GRID_STEP;
+          const zGrid = gZ - basePos;
+          if (zGrid <= 1.2) continue;
+          const gFade = Math.max(0.05, Math.min(1, 1 - zGrid / FAR_Z));
+          const colTop = proj(sideSign * 2.9, topH, zGrid);
+          const colBot = proj(sideSign * 2.9, pTopY, zGrid);
           const pc = theme.pillarColor;
           if (theme.pillarType === 'round') {
             const pw = Math.max(4, 0.38 * colTop.s);
-            const ph = colBot.y - colTop.y;
-            const px = colTop.x - pw / 2;
-            ctx.fillStyle = `rgba(${Math.round(pc[0] * depthFade * dirtyFactor)}, ${Math.round(pc[1] * depthFade * dirtyFactor)}, ${Math.round(pc[2] * depthFade * dirtyFactor)}, 0.96)`;
-            ctx.fillRect(px, colTop.y, pw, ph);
+            const dx = colBot.x - colTop.x;
+            const dy = colBot.y - colTop.y;
+            const colLen = Math.hypot(dx, dy);
+            const colAngle = Math.atan2(dy, dx) - Math.PI / 2;
+
+            ctx.save();
+            ctx.translate(colTop.x, colTop.y);
+            ctx.rotate(colAngle);
+
+            ctx.fillStyle = `rgba(${Math.round(pc[0] * gFade * dirtyFactor)}, ${Math.round(pc[1] * gFade * dirtyFactor)}, ${Math.round(pc[2] * gFade * dirtyFactor)}, 0.96)`;
+            ctx.fillRect(-pw / 2, 0, pw, colLen);
 
             // 円柱の立体感を出すハイライト帯
             const hl = theme.pillarHighlight;
-            ctx.fillStyle = `rgba(${Math.round(hl[0] * depthFade * dirtyFactor)}, ${Math.round(hl[1] * depthFade * dirtyFactor)}, ${Math.round(hl[2] * depthFade * dirtyFactor)}, 0.88)`;
-            ctx.fillRect(px + pw * 0.22, colTop.y, pw * 0.28, ph);
+            ctx.fillStyle = `rgba(${Math.round(hl[0] * gFade * dirtyFactor)}, ${Math.round(hl[1] * gFade * dirtyFactor)}, ${Math.round(hl[2] * gFade * dirtyFactor)}, 0.88)`;
+            ctx.fillRect(-pw / 2 + pw * 0.22, 0, pw * 0.28, colLen);
 
-            // 上下の円形ベース／キャップ感
+            // 底面の円形ベース感
             ctx.beginPath();
-            ctx.ellipse(colTop.x, colBot.y, pw / 2, Math.max(1.5, pw * 0.22), 0, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(${Math.round(pc[0] * depthFade * 0.78)}, ${Math.round(pc[1] * depthFade * 0.78)}, ${Math.round(pc[2] * depthFade * 0.78)}, 0.96)`;
+            ctx.ellipse(0, colLen, pw / 2, Math.max(1.5, pw * 0.22), 0, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${Math.round(pc[0] * gFade * 0.78)}, ${Math.round(pc[1] * gFade * 0.78)}, ${Math.round(pc[2] * gFade * 0.78)}, 0.96)`;
             ctx.fill();
+
+            ctx.restore();
           } else {
-            ctx.strokeStyle = `rgba(${Math.round(pc[0] * depthFade * dirtyFactor)}, ${Math.round(pc[1] * depthFade * dirtyFactor)}, ${Math.round(pc[2] * depthFade * dirtyFactor)}, 0.95)`;
+            ctx.strokeStyle = `rgba(${Math.round(pc[0] * gFade * dirtyFactor)}, ${Math.round(pc[1] * gFade * dirtyFactor)}, ${Math.round(pc[2] * gFade * dirtyFactor)}, 0.95)`;
             ctx.lineWidth = Math.max(2, 0.28 * colTop.s);
             ctx.beginPath();
             ctx.moveTo(colTop.x, colTop.y);
@@ -497,70 +573,117 @@
         if (Math.abs(sNear - env.homeStart) < 0.001 && sNear - basePos > 1.2) {
           drawHomeEndCap(zNear, depthFade);
         }
-      } else if (Math.abs(sNear - gridWzNear) < 0.001) {
-        const shade = idx % 2 === 0 ? 0.55 : 0.40;
-        ctx.strokeStyle = `rgba(${Math.round(48 * depthFade * shade)}, ${Math.round(62 * depthFade * shade)}, ${Math.round(56 * depthFade * shade)}, 0.65)`;
-        ctx.lineWidth = Math.max(1, 0.14 * nTL.s);
+      } else {
+        // トンネル区間の内壁・天井・床を不透明ポリゴンで塗りつぶし、カーブ内側から先の景色が透けるのを防ぐ
+        ctx.fillStyle = bgTint;
         ctx.beginPath();
-        ctx.moveTo(nBL.x, nBL.y);
+        ctx.moveTo(fTL.x, fTL.y);
+        ctx.lineTo(fBL.x, fBL.y);
+        ctx.lineTo(nBL.x, nBL.y);
         ctx.lineTo(nTL.x, nTL.y);
-        ctx.lineTo(nTR.x, nTR.y);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(fTR.x, fTR.y);
+        ctx.lineTo(fBR.x, fBR.y);
         ctx.lineTo(nBR.x, nBR.y);
-        ctx.stroke();
+        ctx.lineTo(nTR.x, nTR.y);
+        ctx.closePath();
+        ctx.fill();
 
-        const distBeforeHome = env.homeStart - sNear;
-        const isApproachZone =
-          !isIdleView && distBeforeHome > 0 && distBeforeHome < 68;
-        const actualZNear = sNear - basePos;
-        const nearFade = Math.max(0, Math.min(1, (actualZNear - 2.2) / 4.2));
-        if ((isApproachZone || idx % 2 === 0) && nearFade > 0.01) {
-          const tubeLen = 1.75;
-          const lNearL = proj(-leftW + 0.12, 0.85, actualZNear);
-          const lFarL = proj(-leftW + 0.12, 0.85, actualZNear + tubeLen);
-          const lNearR = proj(rightW - 0.12, 0.85, actualZNear);
-          const lFarR = proj(rightW - 0.12, 0.85, actualZNear + tubeLen);
-          const tubeWidth = Math.max(2.0, 0.11 * lNearL.s);
-          const lampFade = depthFade * nearFade;
+        ctx.beginPath();
+        ctx.moveTo(fTL.x, fTL.y);
+        ctx.lineTo(fTR.x, fTR.y);
+        ctx.lineTo(nTR.x, nTR.y);
+        ctx.lineTo(nTL.x, nTL.y);
+        ctx.closePath();
+        ctx.fill();
 
-          // 蛍光灯の淡い外光（ハロー）
-          ctx.lineCap = 'round';
-          ctx.strokeStyle = isApproachZone
-            ? `rgba(255, 175, 70, ${Math.min(0.32, lampFade * 0.35)})`
-            : `rgba(195, 235, 215, ${Math.min(0.28, lampFade * 0.32)})`;
-          ctx.lineWidth = tubeWidth * 2.5;
+        ctx.beginPath();
+        ctx.moveTo(fBL.x, fBL.y);
+        ctx.lineTo(fBR.x, fBR.y);
+        ctx.lineTo(nBR.x, nBR.y);
+        ctx.lineTo(nBL.x, nBL.y);
+        ctx.closePath();
+        ctx.fill();
+
+        // トンネルリブ・蛍光灯は直線・曲線共通の 7m ワールドピッチで配置（physics.js のフラッシュ判定と完全同期）
+        for (let gIdx = lastGridIdx; gIdx >= firstGridIdx; gIdx--) {
+          const gZ = gIdx * GRID_STEP;
+          const actualZ = gZ - basePos;
+          if (actualZ <= 1.2) continue;
+
+          const gFade = Math.max(0.05, Math.min(1, 1 - actualZ / FAR_Z));
+          const rTL = proj(-leftW, topH, actualZ);
+          const rTR = proj(rightW, topH, actualZ);
+          const rBR = proj(rightW, -TUNNEL_H_BOT, actualZ);
+          const rBL = proj(-leftW, -TUNNEL_H_BOT, actualZ);
+
+          const shade = gIdx % 2 === 0 ? 0.55 : 0.40;
+          ctx.strokeStyle = `rgba(${Math.round(48 * gFade * shade)}, ${Math.round(62 * gFade * shade)}, ${Math.round(56 * gFade * shade)}, 0.65)`;
+          ctx.lineWidth = Math.max(1, 0.14 * rTL.s);
           ctx.beginPath();
-          ctx.moveTo(lNearL.x, lNearL.y);
-          ctx.lineTo(lFarL.x, lFarL.y);
-          ctx.moveTo(lNearR.x, lNearR.y);
-          ctx.lineTo(lFarR.x, lFarR.y);
+          ctx.moveTo(rBL.x, rBL.y);
+          ctx.lineTo(rTL.x, rTL.y);
+          ctx.lineTo(rTR.x, rTR.y);
+          ctx.lineTo(rBR.x, rBR.y);
           ctx.stroke();
 
-          // 円筒形の蛍光灯本体
-          ctx.strokeStyle = isApproachZone
-            ? `rgba(255, 215, 130, ${Math.min(0.95, lampFade * 1.2)})`
-            : `rgba(232, 250, 240, ${Math.min(0.92, lampFade * 1.15)})`;
-          ctx.lineWidth = tubeWidth;
-          ctx.beginPath();
-          ctx.moveTo(lNearL.x, lNearL.y);
-          ctx.lineTo(lFarL.x, lFarL.y);
-          ctx.moveTo(lNearR.x, lNearR.y);
-          ctx.lineTo(lFarR.x, lFarR.y);
-          ctx.stroke();
-          ctx.lineCap = 'butt';
+          const distBeforeHome = env.homeStart - gZ;
+          const isApproachZone =
+            !isIdleView && distBeforeHome > 0 && distBeforeHome < 68;
+          const nearFade = Math.max(0, Math.min(1, (actualZ - 2.2) / 4.2));
+          if ((isApproachZone || gIdx % 2 === 0) && nearFade > 0.01) {
+            const tubeLen = 1.75;
+            const lNearL = proj(-leftW + 0.12, 0.85, actualZ);
+            const lFarL = proj(-leftW + 0.12, 0.85, actualZ + tubeLen);
+            const lNearR = proj(rightW - 0.12, 0.85, actualZ);
+            const lFarR = proj(rightW - 0.12, 0.85, actualZ + tubeLen);
+            const tubeWidth = Math.max(2.0, 0.11 * lNearL.s);
+            const lampFade = gFade * nearFade;
+
+            // 蛍光灯の淡い外光（ハロー）
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = isApproachZone
+              ? `rgba(255, 175, 70, ${Math.min(0.32, lampFade * 0.35)})`
+              : `rgba(195, 235, 215, ${Math.min(0.28, lampFade * 0.32)})`;
+            ctx.lineWidth = tubeWidth * 2.5;
+            ctx.beginPath();
+            ctx.moveTo(lNearL.x, lNearL.y);
+            ctx.lineTo(lFarL.x, lFarL.y);
+            ctx.moveTo(lNearR.x, lNearR.y);
+            ctx.lineTo(lFarR.x, lFarR.y);
+            ctx.stroke();
+
+            // 円筒形の蛍光灯本体
+            ctx.strokeStyle = isApproachZone
+              ? `rgba(255, 215, 130, ${Math.min(0.95, lampFade * 1.2)})`
+              : `rgba(232, 250, 240, ${Math.min(0.92, lampFade * 1.15)})`;
+            ctx.lineWidth = tubeWidth;
+            ctx.beginPath();
+            ctx.moveTo(lNearL.x, lNearL.y);
+            ctx.lineTo(lFarL.x, lFarL.y);
+            ctx.moveTo(lNearR.x, lNearR.y);
+            ctx.lineTo(lFarR.x, lFarR.y);
+            ctx.stroke();
+            ctx.lineCap = 'butt';
+          }
         }
       }
 
-      // 枕木・レール・第三軌条をスライス境界（homeStart/homeEnd）に厳密一致させて描画
-      const SUB_STEPS = 3;
-      const subLen = STEP / SUB_STEPS;
-      for (let sub = SUB_STEPS - 1; sub >= 0; sub--) {
-        const subWzNear = gridWzNear + sub * subLen;
-        const subWzFar = subWzNear + subLen;
+      // 枕木・レール・第三軌条をワールド距離（7/3m ピッチ）かつスライス境界に厳密一致させて描画
+      const firstSubIdx = Math.floor(sNear / SLEEPER_STEP);
+      const lastSubIdx = Math.floor((sFar - 0.0001) / SLEEPER_STEP);
+      for (let subIdx = lastSubIdx; subIdx >= firstSubIdx; subIdx--) {
+        const subWzNear = subIdx * SLEEPER_STEP;
+        const subWzFar = (subIdx + 1) * SLEEPER_STEP;
         const clipNear = Math.max(sNear, subWzNear);
         const clipFar = Math.min(sFar, subWzFar);
         if (clipFar <= clipNear + 0.001) continue;
         const isSubStart = Math.abs(clipNear - subWzNear) < 0.001;
-        drawRailSegment(clipNear, clipFar, isHome, isSubStart, isSubStart && sub === 0);
+        const isBracketStart = isSubStart && ((subIdx % SUB_STEPS) + SUB_STEPS) % SUB_STEPS === 0;
+        drawRailSegment(clipNear, clipFar, isHome, isSubStart, isBracketStart);
       }
 
       // 停車目標も奥行き順に描画（ホーム反対側の線路端）
@@ -575,11 +698,11 @@
       if (wzFar - basePos <= 1.2) continue;
 
       if (isIdleView) {
-        drawSlice(wzNear, wzFar, false, idx, wzNear);
+        drawSlice(wzNear, wzFar, false);
         continue;
       }
 
-      // 7m セグメントを env.homeStart / env.homeEnd で厳密に分割し、奥から手前へ描画
+      // セグメントを env.homeStart / env.homeEnd で厳密に分割し、奥から手前へ描画
       const slices = [];
       if (wzFar > env.homeEnd) {
         slices.push({ near: Math.max(wzNear, env.homeEnd), far: wzFar, isHome: false });
@@ -595,7 +718,7 @@
 
       for (let si = 0; si < slices.length; si++) {
         const sl = slices[si];
-        drawSlice(sl.near, sl.far, sl.isHome, idx, wzNear);
+        drawSlice(sl.near, sl.far, sl.isHome);
       }
     }
 
@@ -609,7 +732,7 @@
 
     // 信号機は暗くする処理・霧の影響から除外してくっきり発光させる
     if (!isIdleView) {
-      const sigZ = env.homeStart - 105 - train.pos;
+      const sigZ = env.homeStart - 105 - basePos;
       if (sigZ > 1.5 && sigZ < FAR_Z) {
         const p = proj(-sideSign * 2.05, 0.55, sigZ);
         const scale = p.s;

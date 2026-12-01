@@ -173,10 +173,12 @@
     if (state === GAME_STATES.RESULT) {
       if (showScoreBoard) {
         drawScoreBoardModal(ctx, game);
+        drawFlashMessage(ctx, W, state, fx);
         return;
       }
       if (showScoreDetail) {
         drawScoreDetailModal(ctx, game);
+        drawFlashMessage(ctx, W, state, fx);
         return;
       }
     }
@@ -411,20 +413,23 @@
       }
     }
 
-    if (fx.flashTimer > 0) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, fx.flashTimer * 1.4);
-      ctx.textAlign = 'center';
-      ctx.font = 'bold 20px monospace';
-      const flashY = state === GAME_STATES.RESULT ? 58 : 68;
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(8, 14, 11, 0.85)';
-      ctx.strokeText(fx.flashText, W / 2, flashY);
-      ctx.fillStyle = fx.flashColor;
-      ctx.fillText(fx.flashText, W / 2, flashY);
-      ctx.restore();
-    }
+    drawFlashMessage(ctx, W, state, fx);
   };
+
+  function drawFlashMessage(ctx, W, state, fx) {
+    if (!fx || fx.flashTimer <= 0 || !fx.flashText) return;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, fx.flashTimer * 1.4);
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 20px monospace';
+    const flashY = state === ns.GAME_STATES.RESULT ? 58 : 68;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(8, 14, 11, 0.85)';
+    ctx.strokeText(fx.flashText, W / 2, flashY);
+    ctx.fillStyle = fx.flashColor;
+    ctx.fillText(fx.flashText, W / 2, flashY);
+    ctx.restore();
+  }
 
   function drawNotchIndicator(ctx, game) {
     const labels = ns.NOTCH_LABELS;
@@ -1107,14 +1112,20 @@
     ctx.font = 'bold 18px monospace';
     ctx.fillText('試運転設定（練習・スコア反映なし）', W / 2, 50);
 
-    const cfg = game.trialConfig || { loadIndex: 1, slopeIndex: 1, speedIndex: 1, stationIndex: 0 };
+    const cfg = game.trialConfig || {
+      loadIndex: 1,
+      slopeIndex: 1,
+      speedIndex: 1,
+      stationIndex: 0,
+      curveIndex: 0,
+    };
 
     const drawOptionRow = (label, buttons, selectedIndex, getLabel) => {
       const firstBtn = buttons[0];
       ctx.textAlign = 'right';
       ctx.fillStyle = '#edf5f0';
       ctx.font = 'bold 14px monospace';
-      ctx.fillText(label, firstBtn.x - 16, firstBtn.y + 20);
+      ctx.fillText(label, firstBtn.x - 16, firstBtn.y + 19);
 
       buttons.forEach((btn) => {
         const isSelected = selectedIndex === btn.index;
@@ -1127,7 +1138,7 @@
         ctx.textAlign = 'center';
         ctx.fillStyle = isSelected ? '#ffd166' : '#edf5f0';
         ctx.font = 'bold 14px monospace';
-        ctx.fillText(getLabel(btn.index), btn.x + btn.w / 2, btn.y + 20);
+        ctx.fillText(getLabel(btn.index), btn.x + btn.w / 2, btn.y + 19);
       });
     };
 
@@ -1147,6 +1158,10 @@
       const item = ns.TRIAL_STATION_PRESETS[idx];
       return item ? item.label : '';
     });
+    drawOptionRow('駅形状：', ns.TRIAL_CURVE_BUTTONS, cfg.curveIndex ?? 0, (idx) => {
+      const item = ns.TRIAL_CURVE_PRESETS[idx];
+      return item ? item.label : '';
+    });
 
     ctx.textAlign = 'center';
     ctx.fillStyle = '#9bb8aa';
@@ -1154,7 +1169,7 @@
     ctx.fillText(
       `アシスト：${game.assistEnabled ? 'ON' : 'OFF'}（タイトル設定） ／ ※スコア・ランキングには反映されません`,
       W / 2,
-      254
+      264
     );
 
     const startBtn = ns.TRIAL_START_BUTTON;

@@ -175,6 +175,9 @@
         load: { name: '通常', code: 1, weight: 1.0 },
         slope: { name: '平坦', code: 0, accel: 0.0 },
         visibility: { name: '通常', fogAlpha: 0.0, tint: '#121916' },
+        isCurve: false,
+        isSharpCurve: false,
+        track: null,
         homeStart: 250,
         homeEnd: 335,
         baseDecel: 1.5,
@@ -217,7 +220,7 @@
       copyFeedbackUntil: 0,
       showTrialModal: false,
       isTrialRun: false,
-      trialConfig: { loadIndex: 1, slopeIndex: 1, speedIndex: 1, stationIndex: 0 },
+      trialConfig: { loadIndex: 1, slopeIndex: 1, speedIndex: 1, stationIndex: 0, curveIndex: 0 },
       resultText: '',
       resultSub: '',
     };
@@ -249,6 +252,9 @@
     game.streak = 0;
     game.env.slope = { name: '平坦', code: 0, accel: 0.0 };
     game.env.visibility = { name: '通常', fogAlpha: 0.0, tint: '#121916' };
+    game.env.isCurve = false;
+    game.env.isSharpCurve = false;
+    game.env.track = null;
     game.env.passengers = [];
     game.train.pos = 0;
     game.train.speed = 0;
@@ -334,6 +340,25 @@
     const passengerCountByLoad = [4, 14, 68];
     const passengerCount = passengerCountByLoad[load.code] ?? 8;
 
+    const curveCfg = ns.CURVE_CONFIG;
+    let isCurve = Math.random() < curveCfg.chance;
+    const isLowSpeed = signalAspect === 'yellow';
+    let isSharpCurve = isCurve && isLowSpeed;
+    let curveRadius = isSharpCurve
+      ? curveCfg.sharpMinRadius + Math.random() * (curveCfg.sharpMaxRadius - curveCfg.sharpMinRadius)
+      : curveCfg.minRadius + Math.random() * (curveCfg.maxRadius - curveCfg.minRadius);
+    if (game.isTrialRun && game.trialConfig) {
+      const curvePreset = ns.TRIAL_CURVE_PRESETS[game.trialConfig.curveIndex || 0];
+      isCurve = curvePreset ? curvePreset.isCurve : false;
+      isSharpCurve = isCurve && isLowSpeed;
+      curveRadius = isSharpCurve ? curveCfg.sharpTrialRadius : curveCfg.trialRadius;
+    }
+    const curveDir = Math.random() < 0.5 ? -1 : 1;
+    const maxCantM = isSharpCurve ? curveCfg.sharpMaxCantM : curveCfg.maxCantM;
+    const track = isCurve
+      ? ns.createTrackGeometry(homeStart, homeStart + homeLength, curveDir, curveRadius, maxCantM)
+      : null;
+
     game.env = {
       stationId,
       stationName,
@@ -345,6 +370,9 @@
       load,
       slope,
       visibility,
+      isCurve,
+      isSharpCurve,
+      track,
       homeStart,
       homeEnd: homeStart + homeLength,
       baseDecel: (ns.STATION_CONFIG.baseDecelFactor / load.weight) - slope.accel,
@@ -389,5 +417,121 @@
     game.resultLockTimer = 0;
     game.copyFeedbackUntil = 0;
     game.state = ns.GAME_STATES.APPROACHING;
+  };
+
+  /**
+   * 緩和曲線（クロソイド近似）＋円曲線＋カント連動の離散線形データを生成する（中点法）
+   */
+  ns.createTrackGeometry = function createTrackGeometry(homeStart, homeEnd, dir, radius, cantM) {
+    const cfg = ns.CURVE_CONFIG;
+    const ds = cfg.stepM;
+    const totalLen = cfg.totalLenM;
+    const L = cfg.transitionLen;
+    const R = Math.max(180, radius || cfg.trialRadius);
+    const maxCant = typeof cantM === 'number' ? cantM : cfg.maxCantM;
+    const maxKappa = (dir >= 0 ? 1 : -1) / R;
+
+    // ホーム進入手前から緩和曲線に入り、ホーム全体を円曲線区間に収める
+    const entryStart = Math.max(20, homeStart - 85);
+    const entryEnd = entryStart + L;
+    const exitStart = Math.max(entryEnd + 20, homeEnd + 8);
+    const exitEnd = exitStart + L;
+
+    function getKappa(s) {
+      if (s <= entryStart || s >= exitEnd) return 0;
+      if (s < entryEnd) return maxKappa * ((s - entryStart) / L);
+      if (s <= exitStart) return maxKappa;
+      return maxKappa * (1 - (s - exitStart) / L);
+    }
+
+    function getPhi(kappa) {
+      if (kappa === 0) return 0;
+      const cant = maxCant * (Math.abs(kappa) * R);
+      const ratio = Math.min(0.95, cant / cfg.gaugeM);
+      return Math.asin(ratio) * (kappa >= 0 ? 1 : -1);
+    }
+
+    const points = [];
+    let x = 0;
+    let z = 0;
+    let theta = 0;
+    const count = Math.ceil(totalLen / ds) + 1;
+
+    for (let i = 0; i < count; i++) {
+      const s = i * ds;
+      const kappa = getKappa(s);
+      const phi = getPhi(kappa);
+      points.push({ s, x, z, theta, kappa, phi });
+
+      const kappaMid = getKappa(s + ds * 0.5);
+      const thetaMid = theta + 0.5 * kappa * ds;
+      x += Math.sin(thetaMid) * ds;
+      z += Math.cos(thetaMid) * ds;
+      theta += kappaMid * ds;
+    }
+
+    return { ds, points };
+  };
+
+  /**
+   * 距離 s における線形座標・方位角・曲率・カント角を線形補間して返す
+   */
+  ns.sampleTrack = function sampleTrack(track, s) {
+    if (!track || !track.points || track.points.length === 0) {
+      return { x: 0, z: s, theta: 0, kappa: 0, phi: 0, nx: 1, nz: 0, cosPhi: 1, sinPhi: 0 };
+    }
+    const { ds, points } = track;
+    if (s <= 0) {
+      const p0 = points[0];
+      return {
+        x: p0.x,
+        z: p0.z + s,
+        theta: p0.theta,
+        kappa: 0,
+        phi: 0,
+        nx: Math.cos(p0.theta),
+        nz: -Math.sin(p0.theta),
+        cosPhi: 1,
+        sinPhi: 0,
+      };
+    }
+    const maxIdx = points.length - 1;
+    const fIdx = s / ds;
+    if (fIdx >= maxIdx) {
+      const last = points[maxIdx];
+      const extra = s - last.s;
+      const cosT = Math.cos(last.theta);
+      const sinT = Math.sin(last.theta);
+      return {
+        x: last.x + sinT * extra,
+        z: last.z + cosT * extra,
+        theta: last.theta,
+        kappa: last.kappa,
+        phi: last.phi,
+        nx: cosT,
+        nz: -sinT,
+        cosPhi: Math.cos(last.phi),
+        sinPhi: Math.sin(last.phi),
+      };
+    }
+    const i = Math.floor(fIdx);
+    const t = fIdx - i;
+    const a = points[i];
+    const b = points[i + 1];
+    const theta = a.theta + (b.theta - a.theta) * t;
+    const phi = a.phi + (b.phi - a.phi) * t;
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+    return {
+      x: a.x + (b.x - a.x) * t,
+      z: a.z + (b.z - a.z) * t,
+      theta,
+      kappa: a.kappa + (b.kappa - a.kappa) * t,
+      phi,
+      nx: cosT,
+      nz: -sinT,
+      cosPhi: Math.cos(phi),
+      sinPhi: Math.sin(phi),
+    };
   };
 })(window.SubwayGame = window.SubwayGame || {});

@@ -1,4 +1,75 @@
 ((ns) => {
+  let windowMaskCanvas = null;
+  let rabbitCanvas = null;
+  let cockpitBgCanvas = null;
+
+  function createOffscreenCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  function getWindowMaskCanvas(W, viewH) {
+    if (windowMaskCanvas) return windowMaskCanvas;
+    windowMaskCanvas = createOffscreenCanvas(W, viewH);
+    const octx = windowMaskCanvas.getContext('2d');
+
+    // 窓ガラス四隅の汚れグラデーション（静的要素のため初回のみ生成）
+    const cornerR = 230;
+    const corners = [
+      [14, 10],
+      [W - 14, 10],
+      [14, viewH],
+      [W - 14, viewH],
+    ];
+    for (let i = 0; i < corners.length; i++) {
+      const [cx, cy] = corners[i];
+      const grad = octx.createRadialGradient(cx, cy, 10, cx, cy, cornerR);
+      grad.addColorStop(0, 'rgba(8, 12, 10, 0.56)');
+      grad.addColorStop(0.45, 'rgba(12, 18, 15, 0.24)');
+      grad.addColorStop(1, 'rgba(12, 18, 15, 0)');
+      octx.fillStyle = grad;
+      octx.fillRect(0, 0, W, viewH);
+    }
+
+    octx.strokeStyle = '#151f1b';
+    octx.lineWidth = 22;
+    octx.strokeRect(0, 0, W, viewH + 10);
+
+    octx.fillStyle = '#192621';
+    octx.fillRect(0, 0, 18, viewH);
+    octx.fillRect(W - 18, 0, 18, viewH);
+    return windowMaskCanvas;
+  }
+
+  function getCockpitBgCanvas(W, H, py, ph, bleed) {
+    if (cockpitBgCanvas) return cockpitBgCanvas;
+    cockpitBgCanvas = createOffscreenCanvas(W + bleed * 2, ph + bleed * 2);
+    const bctx = cockpitBgCanvas.getContext('2d');
+    bctx.translate(bleed, bleed);
+
+    const bgGrad = bctx.createLinearGradient(0, -bleed, 0, ph + bleed);
+    bgGrad.addColorStop(0, '#557d6b');
+    bgGrad.addColorStop(0.14, '#3e6151');
+    bgGrad.addColorStop(1, '#253c32');
+    bctx.fillStyle = bgGrad;
+    bctx.fillRect(-bleed, -bleed, W + bleed * 2, ph + bleed * 2);
+
+    bctx.fillStyle = '#7fa694';
+    bctx.fillRect(-bleed, 0, W + bleed * 2, 6);
+    bctx.fillStyle = '#192922';
+    bctx.fillRect(-bleed, 6, W + bleed * 2, 3);
+
+    bctx.fillStyle = '#8cb09f';
+    for (let x = 28; x < W; x += 62) {
+      bctx.beginPath();
+      bctx.arc(x, 18, 3, 0, Math.PI * 2);
+      bctx.fill();
+    }
+    return cockpitBgCanvas;
+  }
+
   function getCabBrightRatio(game) {
     const { GAME_STATES } = ns;
     const { state, env, train, fx } = game;
@@ -24,44 +95,40 @@
   ns.drawCabWindowAndRabbit = function drawCabWindowAndRabbit(ctx, game) {
     const { CANVAS_WIDTH, VIEW_HEIGHT } = ns;
     const W = CANVAS_WIDTH;
-    const { fx } = game;
 
-    // 窓ガラス四隅の汚れグラデーション
-    const cornerR = 230;
-    const corners = [
-      [14, 10],
-      [W - 14, 10],
-      [14, VIEW_HEIGHT],
-      [W - 14, VIEW_HEIGHT],
-    ];
-    for (let i = 0; i < corners.length; i++) {
-      const [cx, cy] = corners[i];
-      const grad = ctx.createRadialGradient(cx, cy, 10, cx, cy, cornerR);
-      grad.addColorStop(0, 'rgba(8, 12, 10, 0.56)');
-      grad.addColorStop(0.45, 'rgba(12, 18, 15, 0.24)');
-      grad.addColorStop(1, 'rgba(12, 18, 15, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, W, VIEW_HEIGHT);
-    }
-
-    ctx.strokeStyle = '#151f1b';
-    ctx.lineWidth = 22;
-    ctx.strokeRect(0, 0, W, VIEW_HEIGHT + 10);
-
-    ctx.fillStyle = '#192621';
-    ctx.fillRect(0, 0, 18, VIEW_HEIGHT);
-    ctx.fillRect(W - 18, 0, 18, VIEW_HEIGHT);
+    ctx.drawImage(getWindowMaskCanvas(W, VIEW_HEIGHT), 0, 0);
 
     const anchorX = W - 92;
     const anchorY = 46;
     const brightRatio = getCabBrightRatio(game);
     const rabbitBrightness = 0.24 + brightRatio * 0.76;
 
-    ctx.save();
-    if ('filter' in ctx) {
-      ctx.filter = `brightness(${Math.round(rabbitBrightness * 100)}%)`;
+    // ctx.filter を使わず小さなオフスクリーンCanvas＋source-atopで明度調整（軽量化）
+    const rw = 180;
+    const rh = 175;
+    if (!rabbitCanvas) {
+      rabbitCanvas = createOffscreenCanvas(rw, rh);
     }
-    ctx.translate(anchorX, anchorY);
+    const rCtx = rabbitCanvas.getContext('2d');
+    rCtx.setTransform(1, 0, 0, 1, 0, 0);
+    rCtx.clearRect(0, 0, rw, rh);
+    rCtx.save();
+    rCtx.translate(90, 35);
+    drawRabbitOnContext(rCtx, game);
+    rCtx.restore();
+
+    if (rabbitBrightness < 0.995) {
+      rCtx.globalCompositeOperation = 'source-atop';
+      rCtx.fillStyle = `rgba(0, 0, 0, ${(1 - rabbitBrightness).toFixed(3)})`;
+      rCtx.fillRect(0, 0, rw, rh);
+      rCtx.globalCompositeOperation = 'source-over';
+    }
+
+    ctx.drawImage(rabbitCanvas, anchorX - 90, anchorY - 35);
+  };
+
+  function drawRabbitOnContext(ctx, game) {
+    const { fx } = game;
 
     // 固定金具・フックバー（車体側面に沿って斜め奥へ向かうバー）
     ctx.strokeStyle = '#52605a';
@@ -244,9 +311,7 @@
     ctx.moveTo(-12.2, headY + 5.6);
     ctx.quadraticCurveTo(-9.2, headY + 8.0, -6.5, headY + 5.6);
     ctx.stroke();
-
-    ctx.restore();
-  };
+  }
 
   /**
    * 下部運転台パネル全体の描画
@@ -261,24 +326,7 @@
     const brightRatio = getCabBrightRatio(game);
 
     const bleed = 14;
-    const bgGrad = ctx.createLinearGradient(0, py - bleed, 0, H + bleed);
-    bgGrad.addColorStop(0, '#557d6b');
-    bgGrad.addColorStop(0.14, '#3e6151');
-    bgGrad.addColorStop(1, '#253c32');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(-bleed, py - bleed, W + bleed * 2, ph + bleed * 2);
-
-    ctx.fillStyle = '#7fa694';
-    ctx.fillRect(-bleed, py, W + bleed * 2, 6);
-    ctx.fillStyle = '#192922';
-    ctx.fillRect(-bleed, py + 6, W + bleed * 2, 3);
-
-    ctx.fillStyle = '#8cb09f';
-    for (let x = 28; x < W; x += 62) {
-      ctx.beginPath();
-      ctx.arc(x, py + 18, 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.drawImage(getCockpitBgCanvas(W, H, py, ph, bleed), -bleed, py - bleed);
 
     const kmh = (train.speed || 0) * 3.6;
     drawTepraLabel(ctx, 160, py + 36, '速度計', -0.015);
